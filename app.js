@@ -1,0 +1,260 @@
+import '@fontsource-variable/dm-sans/latin.css'
+import '@fontsource-variable/manrope/latin.css'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import './style.css'
+import { $, api, button, circle, dialog, html as h, icon, modal, storage, t, toast, toggleLanguage } from './ui.js'
+import { example, hhmm, localTime, rank, rides } from './planner.js'
+import { search } from './search.js'
+import { details, header, journey, labels, networkName, reportButtons, route, tag } from './views.js'
+
+const device = storage.get('device', crypto.randomUUID())
+storage.set('device', device)
+const saved = storage.get('saved', [])
+let trip, state, result, page, map, busy = false
+const same = item => item.network === trip.network && item.a.id === trip.a.id && item.b.id === trip.b.id && item.start === trip.start
+const keys = () => [...new Set(trip.plans.flatMap(p => rides(p).map(l => l.key)))]
+const inWindow = l => trip.demo || (Date.now()/1000 >= Number(l.key.split('.')[1])-900 && Date.now()/1000 <= Number(l.key.split('.')[1])+2700)
+const err = () => t('Aggiornamento non riuscito. Riprova.', 'Update failed. Please retry.')
+
+function openTrip(data, cached = false) {
+  trip = data
+  state = { reports: {}, live: {}, filter: 'all', blocked: [], cached, deadline: trip.deadline, actions: [] }
+  if (!trip.demo && !cached && !storage.set('last', data)) toast(t('Salvataggio offline non riuscito.', 'Could not save offline.'))
+  page = 'trip'
+  render()
+  window.scrollTo(0,0)
+  sync()
+}
+
+function render() {
+  const {day, now} = localTime(trip.network)
+  state.today = day
+  state.now = trip.demo ? trip.now : day === trip.day ? now : day < trip.day ? trip.start : 1440
+  result = rank(trip.plans, state)
+  header(page)
+  $('main').innerHTML = page === 'trip' ? journey(trip, state, result, saved.some(same)) :
+    page === 'reports' ? reportsPage() : savedPage()
+}
+
+async function sync() {
+  if (trip.demo || document.hidden || state.syncing) return
+  const original = state
+  state.syncing = true
+  const watch = trip.network === 'us' && trip.day === localTime('us').day
+  const ids = [...new Set(trip.plans.flatMap(p => rides(p).map(l => l.trip)))].slice(0,20)
+  const [reports, vehicles] = await Promise.allSettled([
+    api('reports', { keys: keys(), device }), watch ? api('live', {trips:ids}) : {}
+  ])
+  if (original !== state) return
+  state.syncing = false
+  state.live = vehicles.value || {}
+  if (reports.value && !busy && !state.ignorePending) state.reports = reports.value
+  state.ignorePending = false
+  state.error = !reports.value || !vehicles.value
+  if (!reports.value) {
+    for (const [key, group] of Object.entries(state.reports)) {
+      if (group.expires * 1000 <= Date.now()) delete state.reports[key]
+    }
+  }
+  if (!dialog.open && !busy) render()
+}
+
+function reportsPage() {
+  const seen = new Set()
+  const rows = result.list.map((p, i) => {
+    const l = p.first, report = l.report
+    if (seen.has(l.key)) return ''
+    seen.add(l.key)
+    return `<article class="card report">
+      <div class="line"><h2>${tag(l)} ${hhmm(l.scheduled)}</h2>
+      ${report.mine ? button(`report:${i}:undo`, t('Ritira', 'Withdraw'), 'undo', 'text') : ''}</div>
+      <p>${h(l.origin)} → ${h(l.destination)}</p>
+      <p>${Object.entries(report.counts || {}).map(([k,n]) => `${h(labels()[k])} × ${n}`).join(' · ') ||
+        t('Nessuna segnalazione recente', 'No recent reports')}</p>
+      ${inWindow(l) ? reportButtons(i) : `<small>${t('Segnalazioni da 15 min prima a 45 min dopo la partenza.', 'Reporting opens 15 min before and closes 45 min after departure.')}</small>`}
+    </article>`
+  }).join('')
+  return `<div class="intro"><h1>${t('Segnalazioni','Reports')}</h1>${button('trip', t('Torna al viaggio','Back to trip'), 'trip','outline')}</div>
+    <p>${networkName(trip)} · ${trip.demo ? t('Esempio privato','Private demo') : t('Segnalazioni anonime per la tua fermata. Scadono dopo 15 minuti.', 'Anonymous boarding-stop reports. Expire after 15 minutes.')}</p>
+    <div class="tiles">${rows}</div>`
+}
+
+function savedPage() {
+  return `<div class="intro"><h1>${t('Viaggi salvati', 'Saved journeys')}</h1>${button('search', t('Nuovo viaggio','New trip'),'plus','outline')}</div>
+    <p>${t('Solo su questo dispositivo. Apri un viaggio per aggiornare data e orari.', 'On this device only. Open a journey to update dates and times.')}</p>
+    <div class="tiles">${saved.map((s,i) => `<article class="card report"><div class="line">
+      <small>${networkName(s)} · ${hhmm(s.start)} – ${hhmm(s.deadline)}</small>${circle('delete:'+i,'trash',t('Elimina','Delete'))}</div>
+      <h2>${route(s)}</h2>${button('load:'+i,t('Pianifica','Plan trip'),'trip','text')}</article>`).join('') ||
+    `<article class="card empty">${icon('saved',30)}<p>${t('Dopo una ricerca, usa il segnalibro per salvare la tratta.', 'After a search, bookmark the route to save it here.')}</p></article>`}</div>`
+}
+
+async function vote(l, kind) {
+  if (busy) return
+  if (!inWindow(l)) {
+    toast(t('Puoi segnalare da 15 min prima a 45 min dopo la partenza.', 'Report from 15 min before to 45 min after departure.'))
+    return
+  }
+  busy = true
+  const original = state
+  try {
+    const run = l.key
+    if (trip.demo) {
+      if (kind === 'undo') delete state.reports[run]
+      else state.reports[run] = { counts: { [kind]: 1 }, mine: kind }
+    } else {
+      const reports = await api('reports', { keys: keys(), device, kind, run, ticket: l.ticket })
+      if (original !== state) return
+      state.ignorePending = state.syncing
+      state.reports = reports
+    }
+    state.actions = state.actions.filter(a => a.vote?.key !== l.key)
+    if (kind !== 'undo') state.actions.push({vote:l})
+    dialog.close()
+    render()
+    toast(kind === 'undo' ? t('Segnalazione ritirata', 'Report withdrawn') :
+      trip.demo ? t('Simulazione · nessun dato inviato', 'Demo · no data sent') : t('Segnalazione inviata', 'Report sent'))
+  } catch {
+    dialog.close()
+    toast(t('Non inviata. Aggiorna la ricerca o usa il piano B privato.', 'Not sent. Refresh or use the private backup.'))
+  } finally { busy = false }
+}
+
+function showDetails(p) {
+  const tracks = p.legs.filter(l => l.path?.length)
+  modal(t('Dettagli del viaggio','Journey details'), `
+    <p>${route(trip)}</p>${tracks.length ? '<div id="map"></div>' : ''}
+    ${p.before ? `<p>${p.before} min ${t('a piedi alla fermata','walk to stop')}</p>` : ''}
+    ${details(p)}
+    ${p.after ? `<p>${p.after} min ${t('a piedi alla destinazione','walk to destination')}</p>` : ''}
+    ${tracks.length ? `<p class="note">${t('Linea schematica tra fermate. I tempi a piedi sono stime in linea d’aria con margine. Controlla gli attraversamenti.', 'Schematic stop connections. Walking times use buffered straight-line estimates. Check crossings.')}</p>` : ''}
+    ${button('share:'+result.list.indexOf(p),t('Condividi','Share'),'share','outline wide')}`)
+  if (!tracks.length) return
+  map = L.map('map', { scrollWheelZoom:false })
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map)
+  map.fitBounds(tracks.flatMap(l => l.path), { padding:[22,22], maxZoom:16 })
+  for (const [i,l] of tracks.entries()) {
+    const color = i ? '#a24323' : '#176e60'
+    L.polyline(l.path,{color,weight:4}).addTo(map)
+    for (const point of [l.path[0], l.path.at(-1)]) L.circleMarker(point,{radius:6,color,fillColor:'white',fillOpacity:1}).addTo(map)
+    if (l.vehicle?.lat) L.circleMarker([l.vehicle.lat,l.vehicle.lon],{radius:9,color:'#122533',fillOpacity:1,fillColor:'#bafb75'})
+      .addTo(map).bindTooltip(h(l.line) + ' · MBTA', {permanent:true})
+  }
+}
+
+function rescue(p, id) {
+  const alt = rank(trip.plans, {...state, filter:'all', blocked:[...state.blocked,p.first.key]}).primary
+  modal(t('Sono rimasto a piedi','I’m stranded'), `
+    <p>${tag(p.first)} ${hhmm(p.first.scheduled)} · ${h(p.first.origin)}</p>
+    ${alt ? `<div class="solution"><h2>${t('Parti alle','Leave at')} ${hhmm(alt.leave)} · ${t('arrivi alle','arrive at')} ${hhmm(alt.arrival)}</h2>
+      ${alt.before ? `<p>${alt.before} min ${t('a piedi','walk')}</p>` : ''}${details(alt)}
+      ${alt.after ? `<p>${alt.after} min ${t('a piedi','walk')}</p>` : ''}
+      ${alt.late ? `<p>+${alt.late} min · ${t('Avvisa la scuola','Notify school')}</p>` : ''}</div>` :
+      `<p>${t('Nessuna alternativa trovata. Rimani in un posto sicuro e contatta una persona di fiducia.', 'No alternative found. Stay somewhere safe and contact someone you trust.')}</p>`}
+    ${button(`skip:${id}`, alt ? t('Usa il piano B in privato','Use backup privately') : t('Escludi questa corsa','Skip this ride'), 'rescue','primary wide')}
+    <p>${trip.demo ? t('Oppure simula una segnalazione','Or simulate a report') : t('Oppure avvisa chi aspetta alla stessa fermata','Or alert people at the same stop')}</p>
+    ${reportButtons(id)}`)
+}
+
+function info() {
+  modal(t('Informazioni e privacy','About and privacy'), `
+    <p>${t('Il piano B confronta le corse trovate con il tuo orario limite, includendo i cambi e il tempo a piedi. Non garantisce un posto o l’arrivo del mezzo.',
+      'Plan B checks the available results against your deadline including transfers and walks. It cannot guarantee a seat or that a bus will arrive.')}</p>
+    <p>${t('Una segnalazione avvisa. Due dispositivi concordi, o il tuo, escludono una corsa piena, passata o non arrivata. Non è una cancellazione ufficiale.',
+      'One report warns. Two devices in agreement, or your own, exclude a full, passed or missing service. This is not an official cancellation.')}</p>
+    <p><a href="https://www.fssudest.it/" target="_blank" rel="noopener">FS Sud Est</a> · ${t('Risultati Trenitalia, senza GPS dei mezzi. Copertura parziale.', 'Trenitalia results, no vehicle GPS. Partial coverage.')}</p>
+    <p><a href="https://www.mbta.com/developers/gtfs" target="_blank" rel="noopener">MBTA</a> · ${t('Autobus, fino a un cambio. Previsioni e posizione se disponibili.', 'Buses, up to one transfer. Predictions and positions when available.')}</p>
+    <p class="note">${t('Niente account o GPS del telefono. Le ricerche italiane passano per Trenitalia, le mappe usano OpenStreetMap. Per le segnalazioni inviamo un ID casuale, senza nome. Il server conserva voti pseudonimi per corsa, non indirizzi.',
+      'No account or phone GPS. Italian searches use Trenitalia, maps use OpenStreetMap. Reports send a random ID without a name. The server stores pseudonymous votes per departure, not addresses.')}</p>
+    ${button('demo', t('Apri demo','Open demo'),'trip','outline wide')}
+    ${button('clear', t('Cancella viaggi dal dispositivo','Clear journeys on this device'),'trash','text wide')}`)
+}
+
+async function share(p) {
+  const text = `${networkName(trip)} ${trip.day || ''} · ${trip.a.name} → ${trip.b.name}\n${hhmm(p.leave)} – ${hhmm(p.arrival)} · ${rides(p).map(l=>l.line).join(' → ')}`
+  try {
+    if (navigator.share) await navigator.share({text})
+    else {
+      await navigator.clipboard.writeText(text)
+      dialog.close()
+      toast(t('Viaggio copiato','Trip copied'))
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') modal(t('Copia viaggio','Copy trip'),`<p>${h(text)}</p>`)
+  }
+}
+
+document.addEventListener('click', async e => {
+  const action = e.target.closest('button')?.dataset.action
+  if (!action || busy) return
+  const [name,id,kind] = action.split(':')
+  const plan = result.list[id]
+  switch (name) {
+    case 'trip': case 'reports': case 'saved': page = name; window.scrollTo(0,0); break
+    case 'close': dialog.close(); return
+    case 'lang': toggleLanguage(); break
+    case 'info': return info()
+    case 'search': return search(openTrip, trip.demo ? {} : trip)
+    case 'reverse-demo': return openTrip(example(!trip.back))
+    case 'filter': state.filter = id; break
+    case 'save':
+      if (saved.some(same)) saved.splice(saved.findIndex(same),1)
+      else {
+        const { network,a,b,start,deadline,walk } = trip
+        saved.push({network,a,b,start,deadline,walk})
+      }
+      storage.set('saved',saved)
+      toast(saved.some(same) ? t('Viaggio salvato','Trip saved') : t('Viaggio rimosso','Trip removed'))
+      break
+    case 'delete': saved.splice(Number(id),1); storage.set('saved',saved); break
+    case 'load': return search(openTrip,saved[id])
+    case 'clear':
+      saved.length = 0
+      storage.set('saved',[])
+      storage.set('last',null)
+      dialog.close()
+      return openTrip(example())
+    case 'demo': dialog.close(); return openTrip(example())
+    case 'detail': return showDetails(plan)
+    case 'rescue': return rescue(plan,id)
+    case 'skip':
+      state.actions.push({skip:plan.first.key})
+      state.blocked.push(plan.first.key)
+      state.filter = 'all'
+      dialog.close()
+      break
+    case 'report': return vote(plan.first,kind)
+    case 'undo': {
+      const a = state.actions.at(-1)
+      if (a?.vote) return vote(a.vote,'undo')
+      if (a?.skip) { state.blocked.pop(); state.actions.pop() }
+      else { page = 'reports' }
+      break
+    }
+    case 'share': return share(plan)
+    case 'refresh': {
+      if (trip.day < state.today) return search(openTrip,trip)
+      const {network,a,b,day,walk} = trip
+      busy = true
+      try {
+        const start = Math.max(state.now - 15,trip.start)
+        const plans = await api('plan',{network,a:a.id,b:b.id,day,start,walk})
+        if (!plans.length) return toast(t('Nessuna nuova corsa trovata.', 'No new rides found.'))
+        openTrip({...trip,plans,fetched:Date.now()})
+        toast(t('Orari aggiornati', 'Schedule updated'))
+      } catch { toast(err()) } finally { busy = false }
+      return
+    }
+    default: return
+  }
+  render()
+})
+dialog.addEventListener('close', () => { map?.remove(); map = null; render() })
+document.addEventListener('visibilitychange', sync)
+window.addEventListener('online', sync)
+window.addEventListener('offline', sync)
+setInterval(sync, 30000)
+openTrip(storage.get('last',null) || example(), true)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => toast(t('Offline non disponibile','Offline unavailable')))
