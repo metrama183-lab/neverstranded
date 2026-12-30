@@ -3,7 +3,9 @@ import '@fontsource-variable/manrope'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
-import { $, api, button, circle, dialog, html as h, icon, modal, storage, t, toast, toggleLanguage } from './ui.js'
+import { $, api, button, circle, dialog, html as h, icon, modal, storage, t, toast, toggleLanguage, saveError } from './ui.js'
+import { account, refreshProfile, saved, savePrivate, watchProfile } from './profile.js'
+import { handleReturn, showAccount } from './account-ui.js'
 import { example, hhmm, localTime, rank, rides } from './planner.js'
 import { search } from './search.js'
 import { answer } from './assistant.js'
@@ -15,7 +17,6 @@ import { details, header, journey, labels, networkName, reportButtons, route, ta
 const device = storage.get('device', Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join(''))
 storage.set('device', device)
-const saved = storage.get('saved', [])
 let trip, state, result, page, map, busy = false
 const same = item => item.network === trip.network && item.a.id === trip.a.id && item.b.id === trip.b.id && item.start === trip.start
 const keys = () => [...new Set(trip.plans.flatMap(p => rides(p).map(l => l.key)))]
@@ -99,7 +100,11 @@ function reportsPage() {
 function savedPage() {
   return `<div class="intro"><h1>${t('Viaggi salvati', 'Saved journeys')}</h1>${button('search', t('Nuovo viaggio','New trip'),'plus','outline')}</div>
     ${routineCard()}
-    <p>${t('Solo su questo dispositivo. Apri un viaggio per aggiornare data e orari.', 'On this device only. Open a journey to update dates and times.')}</p>
+    ${account.user ? `<div class="notice">${icon('cloud')}${account.ready ? t('Sincronizzato','Synced') : t('Offline','Offline')} · ${h(account.user.name)}
+      ${button('account',t('Profilo','Profile'),'account','text')}</div>` :
+      `<section class="card guest-offer"><div><h2>${icon('lock')}${t('Porta le tratte con te','Take your routes with you')}</h2>
+      <p class="note">${t('Come ospite salvi solo qui. Accedi per sincronizzare i preferiti.', 'Guests save here only. Sign in to sync bookmarks.')}</p></div>
+      <div>${button('account',t('Accedi','Sign in'),'','outline')}${button('register',t('Registrati','Sign up'),'','primary')}</div></section>`}
     <div class="tiles">${saved.map((s,i) => `<article class="card report"><div class="line">
       <small>${networkName(s)} · ${hhmm(s.start)} – ${hhmm(s.deadline)}</small>${circle('delete:'+i,'trash',t('Elimina','Delete'))}</div>
       <h2>${route(s)}</h2>${button('load:'+i,t('Pianifica','Plan trip'),'trip','text')}</article>`).join('') ||
@@ -237,13 +242,16 @@ function info() {
       'One report warns. Two devices in agreement, or your own, exclude a full, passed or missing service. This is not an official cancellation.')}</p>
     <p><a href="https://www.fssudest.it/" target="_blank" rel="noopener">FS Sud Est</a> · ${t('Risultati Trenitalia, senza GPS dei mezzi. Copertura parziale.', 'Trenitalia results, no vehicle GPS. Partial coverage.')}</p>
     <p><a href="https://www.mbta.com/developers/gtfs" target="_blank" rel="noopener">MBTA</a> · ${t('Autobus, fino a un cambio. Previsioni e posizione se disponibili.', 'Buses, up to one transfer. Predictions and positions when available.')}</p>
-    <p class="note">${t('Niente account o GPS del telefono. Le ricerche italiane passano per Trenitalia, le mappe usano OpenStreetMap. Per le segnalazioni inviamo un ID casuale, senza nome. Il server conserva voti pseudonimi per corsa, non indirizzi.',
-      'No account or phone GPS. Italian searches use Trenitalia, maps use OpenStreetMap. Reports send a random ID without a name. The server stores pseudonymous votes per departure, not addresses.')}</p>
+    <p class="note">${t('Niente GPS del telefono. Le ricerche italiane passano per Trenitalia, le mappe usano OpenStreetMap. I voti sono pseudonimi per corsa, uno per account o dispositivo ospite.',
+      'No phone GPS. Italian searches use Trenitalia, maps use OpenStreetMap. Votes are pseudonymous per departure, one per account or guest device.')}</p>
+    <p class="note">${t('In modalità ospite i viaggi restano sul dispositivo. Con un account il server conserva nome, email, preferiti e promemoria. I dati ospite non vengono importati automaticamente.',
+      'Guest trips stay on this device. For accounts, the server stores name, email, bookmarks and reminder. Guest data is not imported automatically.')}</p>
     <p class="note">${t('I voti sono visibili 15 minuti. Alla chiusura della finestra di voto vengono eliminati gli identificativi al successivo accesso. I conteggi per corsa restano per 28 giorni.',
       'Votes are visible for 15 minutes. Device references are pruned on the first request after voting closes. Per-trip counts are retained for 28 days.')}</p>
     ${button('install',t('Installa l’app','Install app'),'install','primary wide')}
     ${button('demo', t('Apri demo','Open demo'),'trip','outline wide')}
-    ${button('clear', t('Cancella viaggi dal dispositivo','Clear journeys on this device'),'trash','text wide')}`)
+    ${account.user ? button('account',t('Gestisci profilo','Manage profile'),'account','text wide') :
+      button('clear', t('Cancella viaggi dal dispositivo','Clear journeys on this device'),'trash','text wide')}`)
 }
 
 async function share(p) {
@@ -260,12 +268,25 @@ async function share(p) {
   }
 }
 
+async function updateSaved(changes, message) {
+  busy = true
+  try {
+    await savePrivate(changes)
+    toast(message)
+  } catch (error) { toast(saveError(error)) }
+  finally { busy = false }
+}
+
 document.addEventListener('click', async e => {
   const action = e.target.closest('button')?.dataset.action
   if (!action || busy) return
   const [name,id,kind] = action.split(':')
   const plan = result.list[id]
   switch (name) {
+    case 'account': return showAccount()
+    case 'register': return showAccount('signup')
+    case 'account-saved': dialog.close(); page='saved'; window.scrollTo(0,0); break
+    case 'account-routine': return setup(trip,result,Boolean(routine()))
     case 'trip': case 'reports': case 'saved': case 'insights': page = name; window.scrollTo(0,0); break
     case 'period': state.period = id; break
     case 'print': return window.print()
@@ -274,7 +295,7 @@ document.addEventListener('click', async e => {
     case 'routine': return setup(trip,result)
     case 'routine-change': return setup(trip,result,true)
     case 'routine-edit': dialog.close(); page='saved'; break
-    case 'routine-remove': storage.set('routine',null); break
+    case 'routine-remove': await updateSaved({routine:null},t('Promemoria rimosso','Reminder removed')); break
     case 'next-trip': return search(openTrip,nextQuery(routine()))
     case 'habit': {
       const habit = recommended(trip)
@@ -289,18 +310,17 @@ document.addEventListener('click', async e => {
     case 'search': return search(openTrip, trip.demo ? {} : trip)
     case 'reverse-demo': return openTrip(example(!trip.back))
     case 'filter': state.filter = id; break
-    case 'save':
-      if (saved.some(same)) saved.splice(saved.findIndex(same),1)
-      else {
-        const { network,a,b,start,deadline,walk } = trip
-        saved.push({network,a,b,start,deadline,walk})
-      }
-      storage.set('saved',saved)
-      toast(saved.some(same) ? t('Viaggio salvato','Trip saved') : t('Viaggio rimosso','Trip removed'))
+    case 'save': {
+      const {network,a,b,start,deadline,walk} = trip
+      const remove = saved.some(same)
+      const next = remove ? saved.filter(s=>!same(s)) : [...saved,{network,a,b,start,deadline,walk}]
+      await updateSaved({saved:next},remove ? t('Viaggio rimosso','Trip removed') : t('Viaggio salvato','Trip saved'))
       break
-    case 'delete': saved.splice(Number(id),1); storage.set('saved',saved); break
+    }
+    case 'delete': await updateSaved({saved:saved.filter((_,i)=>i!==Number(id))},t('Viaggio rimosso','Trip removed')); break
     case 'load': return search(openTrip,saved[id])
     case 'clear':
+      if (account.user) return
       saved.length = 0
       forget()
       storage.set('saved',[])
@@ -346,6 +366,13 @@ dialog.addEventListener('close', () => { map?.remove(); map = null; render() })
 document.addEventListener('visibilitychange', sync)
 window.addEventListener('online', sync)
 window.addEventListener('offline', sync)
-setInterval(sync, 30000)
-openTrip(storage.get('last',null) || example(), true)
+async function start() {
+  $('main').innerHTML = `<p class="note startup" role="status">${t('Apertura viaggio…','Opening journey…')}</p>`
+  await refreshProfile()
+  openTrip(storage.get('last',null) || example(), true)
+  watchProfile(render)
+  handleReturn()
+  setInterval(sync,30000)
+}
+start()
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => toast(t('Offline non disponibile','Offline unavailable')))

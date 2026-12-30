@@ -304,6 +304,51 @@ summary{font-weight:700;cursor:pointer;padding:12px 0}
   .language{gap:4px}
   .stats div{padding:0 12px}
 }
+.startup{padding:32px;text-align:center}
+.tools .account{background:var(--ink);color:white;border-radius:24px;min-height:40px;padding:0 15px;font-size:14px;gap:7px}
+.account svg{color:var(--green)}
+.account span{max-width:90px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.tools .account:hover{background:#29475e}
+.guest-offer,.identity,.guest-offer>div:last-child{display:flex;align-items:center;gap:12px}
+.guest-offer{padding:22px;justify-content:space-between;margin:18px 0;flex-wrap:wrap}
+.guest-offer p{margin-top:6px}
+.guest-offer>div:last-child{flex-wrap:wrap}
+.identity{border-radius:16px;background:#effbdf;padding:17px;margin:12px 0}
+.identity div{min-width:0;overflow-wrap:anywhere}
+.identity small{display:block;margin-top:2px;color:#435e51}
+.auth-tabs{margin:20px 0}
+#account-form label{display:grid;gap:2px}
+#account-form input{min-height:48px}
+#account-form .text{padding-top:0}
+#account-form[aria-busy=true] .primary:after{content:"…"}
+.import{margin:18px 0;padding:0 14px;background:var(--muted);border-radius:14px}
+.import[open]{padding-bottom:14px}
+.import .toggle{font-size:14px;margin:14px 0;overflow-wrap:anywhere}
+@media(min-width:821px) and (max-width:1190px){
+  .tools{gap:1px}
+  .tools .account{padding:0;width:40px}
+  .account span{display:none}
+  nav button{font-size:14px;padding:0 8px}
+}
+@media(min-width:821px) and (max-width:1000px){
+  nav svg{display:none}
+  nav button{font-size:13px;padding:0 5px}
+}
+@media(max-width:570px){
+  .tools .account{padding:0;width:36px;min-height:36px}
+  .account span{display:none}
+  .guest-offer>div:last-child{width:100%}
+  .guest-offer button{flex:1}
+  .tools .circle{width:34px}
+  .tools .language{padding:0 4px;gap:4px}
+}
+@media(max-width:389px){
+  .brand{font-size:16px;gap:5px}
+  .brand img{width:28px}
+  .tools .language svg{display:none}
+  .tools .language{font-size:13px}
+  .tools .circle{width:32px}
+}
 @media print{
   :root{background:white}
   header,main button,.segments,#toast{display:none!important}

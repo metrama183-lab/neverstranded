@@ -2,6 +2,7 @@ import { $, html as h, icon, button, circle, t, lang } from './ui.js'
 import { hhmm, rides } from './planner.js'
 import { outlook } from './insights.js'
 import { recommended } from './routine-ui.js'
+import { accountButton } from './account-ui.js'
 
 export const labels = () => ({
   full: t('Pieno', 'Full'), missing: t('Non arrivato', 'No show'),
@@ -77,7 +78,8 @@ export function header(page) {
       .map(([k,v]) => button(k, v, k, page === k ? 'active' : '')).join('')}</nav>
     <div class="tools">${circle('routine','bell',t('Modalità pendolare','Commuter mode'))}
     ${button('lang', lang.toUpperCase(), 'lang', 'language', t('Switch to English', 'Passa all’italiano'))}
-    ${circle('info', 'info', t('Informazioni e privacy', 'About and privacy'))}</div></div>`
+    ${circle('info', 'info', t('Informazioni e privacy', 'About and privacy'))}
+    ${accountButton()}</div></div>`
 }
 
 export function journey(trip, state, result, saved) {

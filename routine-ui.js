@@ -1,4 +1,5 @@
-import { $, button, dialog, html as h, icon, modal, storage, t, toast } from './ui.js'
+import { $, button, dialog, html as h, icon, modal, storage, t, toast, saveError } from './ui.js'
+import { account, savePrivate } from './profile.js'
 import { calendar, remember, reminder, routeId, suggest, upcoming, zone } from './commute.js'
 import { localTime, hhmm, minutes } from './planner.js'
 
@@ -26,7 +27,10 @@ export function setup(trip, result, edit = false) {
   const week = useOld ? old.week : [1,2,3,4,5]
   modal(t('Modalità pendolare','Commuter mode'), `
     <label class="toggle"><input type="checkbox" id="learning" ${learning()?'checked':''}>${t('Impara le mie abitudini', 'Learn my routine')}</label>
-    <p class="note">${t('Suggerimenti dopo due date di viaggio diverse. Solo su questo dispositivo, senza GPS. Disattiva per eliminare lo storico locale.',
+    <p class="note">${account.user ?
+      t('Lo storico appreso resta nella scheda. Il promemoria si sincronizza, i permessi delle notifiche no.',
+        'Learned history stays in this tab. Your reminder syncs, notification permissions do not.') :
+      t('Suggerimenti dopo due date di viaggio diverse. Solo su questo dispositivo, senza GPS. Disattiva per eliminare lo storico locale.',
       'Suggestions after two distinct travel dates. On this device only, no GPS. Turn off to delete local history.')}</p>
     ${canSave ? `<form id="routine">
       <h3>${names(model)}</h3>
@@ -72,8 +76,14 @@ export function setup(trip, result, edit = false) {
         return
       }
     }
-    if (!storage.set('routine',save)) { $('#error').textContent=t('Spazio locale non disponibile.', 'Storage unavailable.'); return }
+    const form = e.target
+    const submit = form.querySelector('.primary')
+    submit.disabled = true
+    try { await savePrivate({routine:save}) }
+    catch (error) { form.querySelector('#error').textContent=saveError(error); return }
+    finally { submit.disabled=false }
     storage.set('alerted',null)
+    if (!form.isConnected) return
     dialog.close()
     toast(t('Promemoria salvato in Salvati','Reminder added to Saved'))
   }
