@@ -58,6 +58,8 @@ export function rank(plans, state) {
     seen.add(p.first.trip)
     return true
   })
+  const chosen = choices.findIndex(p => p.first.key === state.preferred)
+  if (chosen > 0) choices.unshift(...choices.splice(chosen,1))
   const primary = choices[0]
   const backups = choices.slice(1).filter(p => p.leave >= primary.first.dep &&
     !rides(p).some(l => rides(primary).some(o => o.trip === l.trip)))

@@ -1,10 +1,13 @@
 import {
   createElement, BusFront, TrainFront, Footprints, Route, Globe, ChevronRight, ArrowRight, ArrowUpDown,
   Plus, Bookmark, Info, LifeBuoy, UsersRound, Clock3, OctagonX, Flag, Radio, RotateCcw, Share2, X,
-  ClockAlert, MapPin, Sparkles, Trash2, Send, Check, Pencil, CircleAlert, WifiOff, RefreshCw, CalendarDays
+  ClockAlert, MapPin, Sparkles, Trash2, Send, Check, Pencil, CircleAlert, WifiOff, RefreshCw, CalendarDays,
+  ChartNoAxesCombined, Printer, Download, Bell, Map, CalendarPlus, BellRing
 } from 'lucide'
 
 const icons = {
+  insights: ChartNoAxesCombined, print: Printer, install: Download, bell: Bell, map: Map,
+  calendar: CalendarPlus, enabled: BellRing, boarded: Check,
   bus: BusFront, rail: TrainFront, walk: Footprints, trip: Route, lang: Globe, next: ChevronRight,
   arrow: ArrowRight, swap: ArrowUpDown, plus: Plus, saved: Bookmark, info: Info, rescue: LifeBuoy,
   full: UsersRound, passed: BusFront, missing: OctagonX, late: ClockAlert, reports: Flag, live: Radio,
