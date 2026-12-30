@@ -60,7 +60,7 @@ export function search(openTrip, initial = {}) {
       ${us ? button('sample', t('Prova Nubian → Harvard', 'Try Nubian → Harvard'), 'trip', 'text') : ''}
       <div class="stopfields">${stopField('a', t('Da', 'From'))}
         ${circle('reverse', 'swap', t('Inverti fermate', 'Swap stops'))}
-        ${stopField('b', 'A' + t('', 'rriving at'))}</div>
+        ${stopField('b', t('A', 'To'))}</div>
       <label>${t('Data del viaggio', 'Travel date')}<input type="date" required min="${today}" id="day" value="${day}"></label>
       <div class="pair">
         <label>${t('Parti dalle', 'Depart from')}<input type="time" required id="start" value="${hhmm(start)}"></label>
@@ -100,6 +100,8 @@ export function search(openTrip, initial = {}) {
     error.textContent = ''
     const submit = form.querySelector('.primary')
     const old = submit.innerHTML
+    const fields = form.querySelectorAll('input, select, button[type=button]')
+    fields.forEach(el => el.disabled = true)
     submit.disabled = true
     submit.textContent = t('Calcolo le alternative…', 'Finding alternatives…')
     try {
@@ -115,6 +117,7 @@ export function search(openTrip, initial = {}) {
       error.innerHTML = t('Orari non disponibili per questa ricerca. Verifica la data o riprova. ', 'No schedule available for this query. Check the date or retry. ') +
         `<a target="_blank" rel="noopener" href="${us ? 'https://www.mbta.com/trip-planner' : 'https://www.fssudest.it/'}">${html(t('Apri il gestore', 'Open operator site'))}</a>`
     } finally {
+      fields.forEach(el => el.disabled = false)
       submit.disabled = false
       submit.innerHTML = old
     }

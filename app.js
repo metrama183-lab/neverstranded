@@ -6,6 +6,7 @@ import './style.css'
 import { $, api, button, circle, dialog, html as h, icon, modal, storage, t, toast, toggleLanguage } from './ui.js'
 import { example, hhmm, localTime, rank, rides } from './planner.js'
 import { search } from './search.js'
+import { answer } from './assistant.js'
 import { details, header, journey, labels, networkName, reportButtons, route, tag } from './views.js'
 
 const device = storage.get('device', Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -63,6 +64,8 @@ async function sync() {
 
 function reportsPage() {
   const seen = new Set()
+  const incidents = Object.values(state.reports)
+  const sum = kind => incidents.reduce((n,r) => n + (r.counts[kind] || 0), 0)
   const rows = result.list.map((p, i) => {
     const l = p.first, report = l.report
     if (seen.has(l.key)) return ''
@@ -78,6 +81,7 @@ function reportsPage() {
   }).join('')
   return `<div class="intro"><h1>${t('Segnalazioni','Reports')}</h1>${button('trip', t('Torna al viaggio','Back to trip'), 'trip','outline')}</div>
     <p>${networkName(trip)} · ${trip.demo ? t('Esempio privato','Private demo') : t('Segnalazioni anonime per la tua fermata. Scadono dopo 15 minuti.', 'Anonymous boarding-stop reports. Expire after 15 minutes.')}</p>
+    <div class="summary">${icon('full')} ${t('Pieno','Full')}: ${sum('full')} · ${t('Non arrivato','No show')}: ${sum('missing')} · ${t('Ultimi 15 min','Last 15 min')}</div>
     <div class="tiles">${rows}</div>`
 }
 
@@ -159,6 +163,28 @@ function rescue(p, id) {
     ${reportButtons(id)}`)
 }
 
+function assistant() {
+  modal(t('Assistente di viaggio', 'Travel assistant'), `
+    <p>${networkName(trip)} · ${route(trip)}</p>
+    <div class="prompts">${[t('Quando devo partire?', 'When should I leave?'), t('Bus pieno?', 'Full bus?'),
+      t('Quanto posso aspettare?', 'How long can I wait?'), t('Arrivo entro le 08:10?', 'Arrive by 08:10?')]
+      .map(q => button('prompt', q, '', 'outline')).join('')}</div>
+    <form id="ask" class="actions"><input required maxlength="140" aria-label="${t('Domanda','Question')}" placeholder="${t('Chiedi della tua tratta…','Ask about your journey…')}">
+      <button class="circle" aria-label="${t('Invia','Send')}">${icon('send')}</button></form>
+    <p id="answer" role="status"></p>
+    <p class="note">${t('Classificazione locale, senza inviare il testo. Usa solo le corse del viaggio aperto. Non invia segnalazioni.',
+      'On-device classification. Only uses your open trip. Does not send text or reports.')}</p>`)
+  const input = $('#ask input')
+  $('#ask').onsubmit = e => {
+    e.preventDefault()
+    render()
+    $('#answer').textContent = answer(input.value,trip,state,t)
+  }
+  for (const prompt of dialog.querySelectorAll('.prompts button')) {
+    prompt.onclick = () => { input.value = prompt.textContent.trim(); $('#ask').requestSubmit() }
+  }
+}
+
 function info() {
   modal(t('Informazioni e privacy','About and privacy'), `
     <p>${t('Il piano B confronta le corse trovate con il tuo orario limite, includendo i cambi e il tempo a piedi. Non garantisce un posto o l’arrivo del mezzo.',
@@ -196,6 +222,7 @@ document.addEventListener('click', async e => {
     case 'trip': case 'reports': case 'saved': page = name; window.scrollTo(0,0); break
     case 'close': dialog.close(); return
     case 'lang': toggleLanguage(); break
+    case 'ai': return assistant()
     case 'info': return info()
     case 'search': return search(openTrip, trip.demo ? {} : trip)
     case 'reverse-demo': return openTrip(example(!trip.back))
