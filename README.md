@@ -11,7 +11,7 @@ Never confuse a scheduled departure with proof that a bus arrived.
 
 ## Try it locally
 
-Requirements: Python 3.11+ with SQLite and IANA time zones, Node 22+, npm.
+Requirements: Python 3.11+ with SQLite and IANA time zones, Node 24+ with `node:sqlite`, npm.
 
 ```sh
 npm ci
@@ -21,6 +21,8 @@ npm start
 ```
 
 Open http://localhost:4173. No account, personal location or API key required.
+Use `npm start`: the Node entry point manages accounts and launches the Python
+transit worker on a private loopback port. Python alone cannot serve accounts.
 The fictional demo and Italian search also work without the MBTA setup step.
 Rebuild after edits. Reload once the new offline worker takes control.
 
@@ -32,6 +34,35 @@ Rebuild after edits. Reload once the new offline worker takes control.
    or select two Italian stops. Dates and times use the operator's time zone.
 5. Open **Network** to compare morning and afternoon outcomes and print the
    report. All sample data is fictional and local. Real networks never use it.
+
+## Optional private accounts
+
+Use the account icon or **Saved → Sign up**. Better Auth handles passwords,
+session cookies and recovery. A signed-in rider can explicitly select guest
+bookmarks to copy into their profile. This does not erase the local originals.
+Up to 50 saved journeys and one commuter reminder sync across sessions on
+the same server. Stale writes are rejected; sign out on shared devices.
+Notification consent and route learning are not copied to another browser.
+
+Local development (`localhost` only) works without SMTP. Addresses are
+unverified in this mode. **Forgot password** writes the reset message into
+`data/private/mail/` instead of sending it. Links expire after 15 minutes.
+Treat the outbox, `auth.key` and SQLite databases as private, keep them out
+of source control, and do not reuse the development database in production.
+
+For a shared server, configure the following in a private `.env` or secret
+store and restart. Never put secrets in `public/` or client-side code.
+
+- `BETTER_AUTH_URL`: canonical HTTPS origin, behind a trusted reverse proxy
+  preserving Host and overwriting forwarded client IP headers.
+- `BETTER_AUTH_SECRET`: stable, randomly generated secret (32 bytes or more).
+- `SMTP_URL` and `MAIL_FROM`: authenticated SMTP transport and verified sender.
+  When configured, email signup requires confirmation before sign-in.
+- Optional `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, and `APPLE_CLIENT_ID`
+  / `APPLE_CLIENT_SECRET` (Apple Services ID and current signed client secret).
+  Register the respective callback URL `https://<host>/api/auth/callback/google`
+  or `https://<host>/api/auth/callback/apple`. Apple requires a real HTTPS domain.
+  Incomplete providers are hidden. Social accounts are not automatically linked.
 
 ## Before the bus arrives
 
@@ -95,16 +126,18 @@ from 15 minutes before to 45 minutes after the scheduled departure. A report
 leaves the live view after 15 minutes or when voting closes, whichever is
 earlier. Per-departure pseudonyms are pruned on the next reports or insights
 request after voting closes. Counts without device IDs are pruned after the
-28-day window on the same request paths. One
-random browser ID gets one replaceable vote per departure/boarding stop. A
+28-day window on the same request paths. A signed-in account or guest browser
+gets one replaceable vote per departure/boarding stop. The Python service
+receives a pseudonym, not the email address or authentication cookie. A
 single external report warns; two agreeing devices, or your own report, exclude
 full, passed or missing rides. This is not identity verification or an official
 cancellation. Report tickets are reissued by searching again after a server restart.
 
-The last schedule, routine, learned dates and bookmarks stay on the device
-and can be cleared in Info.
-After the first successful online load, the app shell and last timetable can
-reopen offline. New searches, maps, reports and predictions require a network.
+Guest schedules, routine, learned dates and bookmarks stay on the device
+and can be cleared in Info. The guest timetable can reopen offline after the
+first successful load. Signed-in bookmarks and the reminder live on the
+server; the signed-in timetable and learned journeys stay in tab memory.
+Reopening a private profile, new searches, maps, reports and predictions require a network.
 Italian queries go through the server to Trenitalia. The browser requests tiles
 when opening an MBTA map. No GPS permission is requested.
 

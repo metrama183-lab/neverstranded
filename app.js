@@ -46,6 +46,7 @@ function render() {
 }
 
 async function sync() {
+  if (!trip) return
   checkReminder(trip,result,state.history)
   if (trip.demo || document.hidden || state.syncing) return
   const original = state

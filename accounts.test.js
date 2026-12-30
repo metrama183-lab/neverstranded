@@ -7,13 +7,13 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createAccounts } from './accounts.js'
 
-async function fixture(t) {
+async function fixture(t,env={}) {
   const folder = await mkdtemp(join(tmpdir(),'neverstranded-test-'))
   const mail = []
   const server = createServer((req,res)=>accounts.handle(req,res))
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const origin = `http://127.0.0.1:${server.address().port}`
-  const accounts = await createAccounts({origin,folder,env:{},send:async message=>{mail.push(message)}})
+  const accounts = await createAccounts({origin,folder,env,send:async message=>{mail.push(message)}})
   t.after(async()=>{
     server.close()
     accounts.close()
@@ -73,7 +73,7 @@ test('reset email returns to the app and revokes existing sessions', async t=>{
   const response = await app('auth/request-password-reset',{email:account.email,redirectTo:origin+'/'})
   assert.equal(response.status,200)
   assert.equal(mail.length,1)
-  const redirect = await fetch(mail[0].url,{redirect:'manual'})
+  const redirect = await fetch(mail[0].url,{redirect:'manual',headers:{'x-forwarded-for':'127.0.0.4'}})
   const url = new URL(redirect.headers.get('location'))
   assert.equal(url.origin,origin)
   const newPassword = randomUUID()
@@ -81,4 +81,19 @@ test('reset email returns to the app and revokes existing sessions', async t=>{
   assert.equal(reset.status,200)
   assert.equal((await app('profile')).user,null)
   assert.equal((await app('auth/sign-in/email',{email:account.email,password:newPassword})).status,200)
+})
+
+test('mail-enabled signup waits for confirmation; delivery is mocked',async t=>{
+  const {device,mail,origin} = await fixture(t,{SMTP_URL:'smtp://localhost',MAIL_FROM:'test@example.org'})
+  const app = device('127.0.0.5')
+  const account = user()
+  const signup = await app('auth/sign-up/email',{...account,callbackURL:'/?verified=1'})
+  assert.equal(signup.status,200)
+  assert.equal(signup.token,null)
+  assert.equal((await app('profile')).user,null)
+  assert.equal(mail.length,1)
+  const verified = await fetch(mail[0].url,{redirect:'manual',headers:{'x-forwarded-for':'127.0.0.5'}})
+  assert.equal(new URL(verified.headers.get('location'),origin).search,'?verified=1')
+  assert.equal((await app('auth/sign-in/email',account)).status,200)
+  assert.equal((await app('profile')).user.email,account.email)
 })
