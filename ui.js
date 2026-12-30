@@ -2,10 +2,14 @@ import {
   createElement, BusFront, TrainFront, Footprints, Route, Globe, ChevronRight, ArrowRight, ArrowUpDown,
   Plus, Bookmark, Info, LifeBuoy, UsersRound, Clock3, OctagonX, Flag, Radio, RotateCcw, Share2, X,
   ClockAlert, MapPin, Sparkles, Trash2, Send, Check, Pencil, CircleAlert, WifiOff, RefreshCw, CalendarDays,
-  ChartNoAxesCombined, Printer, Download, Bell, Map, CalendarPlus, BellRing
+  ChartNoAxesCombined, Printer, Download, Bell, Map, CalendarPlus, BellRing,
+  UserRound, LogOut, LockKeyhole, Cloud, Mail
 } from 'lucide'
+import { storage } from './profile.js'
+export { storage }
 
 const icons = {
+  account:UserRound, logout:LogOut, lock:LockKeyhole, cloud:Cloud, mail:Mail,
   insights: ChartNoAxesCombined, print: Printer, install: Download, bell: Bell, map: Map,
   calendar: CalendarPlus, enabled: BellRing, boarded: Check,
   bus: BusFront, rail: TrainFront, walk: Footprints, trip: Route, lang: Globe, next: ChevronRight,
@@ -18,14 +22,6 @@ export const $ = s => document.querySelector(s)
 export const dialog = $('dialog')
 export const html = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
-export const storage = {
-  get(key, fallback) {
-    try { return JSON.parse(localStorage.getItem('ns.' + key)) ?? fallback } catch { return fallback }
-  },
-  set(key, value) {
-    try { localStorage.setItem('ns.' + key, JSON.stringify(value)); return true } catch { return false }
-  }
-}
 export let lang = storage.get('lang', navigator.language.startsWith('en') ? 'en' : 'it')
 export function toggleLanguage() {
   lang = lang === 'it' ? 'en' : 'it'
@@ -53,6 +49,11 @@ export function toast(text) {
   clearTimeout(timer)
   $('#toast').textContent = text
   timer = setTimeout(() => $('#toast').textContent = '', 4200)
+}
+export function saveError(error) {
+  return error.message === '409' ?
+    t('Modifiche da un altro dispositivo. Elenco aggiornato, riprova.', 'Updated on another device. List refreshed, please retry.') :
+    t('Non salvato. Verifica connessione e accesso.', 'Not saved. Check connection and sign-in.')
 }
 export async function api(path, data) {
   const response = await fetch(`/api/${path}`, {
