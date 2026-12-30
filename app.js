@@ -1,5 +1,5 @@
-import '@fontsource-variable/dm-sans/latin.css'
-import '@fontsource-variable/manrope/latin.css'
+import '@fontsource-variable/dm-sans'
+import '@fontsource-variable/manrope'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
@@ -8,7 +8,8 @@ import { example, hhmm, localTime, rank, rides } from './planner.js'
 import { search } from './search.js'
 import { details, header, journey, labels, networkName, reportButtons, route, tag } from './views.js'
 
-const device = storage.get('device', crypto.randomUUID())
+const device = storage.get('device', Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  byte => byte.toString(16).padStart(2, '0')).join(''))
 storage.set('device', device)
 const saved = storage.get('saved', [])
 let trip, state, result, page, map, busy = false

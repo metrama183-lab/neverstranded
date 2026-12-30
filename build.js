@@ -6,6 +6,7 @@ await mkdir('dist', { recursive: true })
 await cp('public', 'dist', { recursive: true })
 const { metafile } = await build({
   entryPoints: ['app.js'], bundle: true, minify: true, outdir: 'dist', metafile: true,
+  external: ['/bus.svg'],
   loader: { '.woff2': 'file', '.png': 'file' }, assetNames: 'assets/[name]-[hash]'
 })
 const assets = ['/', '/index.html', '/logo.svg', '/bus.svg', ...Object.keys(metafile.outputs).map(f => f.slice(4))]
