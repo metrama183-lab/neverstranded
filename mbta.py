@@ -134,7 +134,8 @@ def plan(origin, destination, day, start, walk):
 
         def leg(trip, a, b, dep, arr, path):
             return dict(mode='bus', line=lines[trip], trip=trip, stop=a, end=b,
-                        origin=stops[a][0], destination=stops[b][0], dep=dep, arr=arr, path=path.copy())
+                        origin=stops[a][0], destination=stops[b][0], dep=dep, arr=arr,
+                        path=[stops[s][1:] for s in path], names=[stops[s][0] for s in path])
 
         # A transfer must use the same stop ID. Index inbound journeys backwards
         # from the destination instead of expanding every possible outgoing trip.
@@ -151,9 +152,9 @@ def plan(origin, destination, day, start, walk):
         best = {}
         for a, before in starts.items():
             for trip, seq, dep in board(a, start + before, 180):
-                path = [stops[a][1:]]
+                path = [a]
                 for via, arr, drop in ride(trip, seq):
-                    path.append(stops[via][1:])
+                    path.append(via)
                     if drop:
                         continue
                     options = [(arr + ends[via], ends[via], None)] if via in ends else []
@@ -167,9 +168,9 @@ def plan(origin, destination, day, start, walk):
                         legs = [leg(trip, a, via, dep, arr, path)]
                         if transfer:
                             second, vseq, end, second_dep, arrival = transfer
-                            track = [stops[via][1:]]
+                            track = [via]
                             for point, _, _ in ride(second, vseq):
-                                track.append(stops[point][1:])
+                                track.append(point)
                                 if point == end:
                                     break
                             legs.append(leg(second, via, end, second_dep, arrival, track))

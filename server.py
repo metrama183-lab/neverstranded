@@ -118,7 +118,8 @@ def reports(body, now):
             profile = ticket[32:]
             if run not in keys or kind not in (*KINDS, 'undo') or not profile or not hmac.compare_digest(sign(run + profile), ticket[:32]):
                 raise ValueError()
-            if not -15 * 60 <= now - int(run.split('.')[1]) <= 45 * 60:
+            elapsed = now - int(run.split('.')[1])
+            if not -15 * 60 <= elapsed <= 45 * 60 or (kind == 'missing' and elapsed < 0):
                 raise ValueError('Outside report window')
             voter = sign(run + device)
             if kind == 'undo':
@@ -180,7 +181,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def end_headers(self):
-        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Referrer-Policy', 'strict-origin')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Cache-Control', 'no-store' if self.path.startswith('/api/') else 'no-cache')
         super().end_headers()
