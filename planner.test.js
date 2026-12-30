@@ -1,11 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { rank, localTime, example } from './planner.js'
+import { answer, classify } from './assistant.js'
 
 const { plans, now, deadline } = example()
 const base = { now, deadline, live: {}, reports: {}, blocked: [], filter: 'all' }
 const key = plans[0].legs[0].key
 const choose = changes => rank(plans, { ...base, ...changes })
+
+test('offline questions use the same walking cutoff as the planner in either language', () => {
+  const it = a => a
+  const en = (_,b) => b
+  assert.equal(classify('What happens if I miss it?'), 'rescue')
+  assert.match(answer('Bus pieno?', example(), base, it), /07:26.*B7.*07:31.*07:57/)
+  assert.match(answer('How long can I wait?', example(), base, en), /07:26/)
+  assert.match(answer('Arrivo entro le 07:45?', example(), base, it), /Ritardo: 4 min/)
+  assert.equal(classify('xyz'), undefined)
+})
 
 test('no reports needed, last safe switch accounts for walking', () => {
   const { primary, last } = choose({})
