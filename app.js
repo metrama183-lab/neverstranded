@@ -108,6 +108,11 @@ function savedPage() {
 
 async function vote(l, kind) {
   if (busy) return
+  if (kind === 'missing' && !trip.demo && Date.now()/1000 < Number(l.key.split('.')[1])) {
+    dialog.close()
+    toast(t('Attendi l’orario di partenza per segnalare una corsa non arrivata.', 'Wait until departure before reporting a no-show.'))
+    return
+  }
   if (!inWindow(l)) {
     toast(t('Puoi segnalare da 15 min prima a 45 min dopo la partenza.', 'Report from 15 min before to 45 min after departure.'))
     return
@@ -138,15 +143,38 @@ async function vote(l, kind) {
 }
 
 function showDetails(p) {
+  map?.remove()
+  map = null
   const tracks = p.legs.filter(l => l.path?.length)
-  modal(t('Dettagli del viaggio','Journey details'), `
-    <p>${route(trip)}</p>${tracks.length ? '<div id="map"></div>' : ''}
+  const options = [...new Set([result.primary, result.backup, p].filter(Boolean))]
+  modal(t('Percorso e fermate','Route and stops'), `
+    <div class="segments compare">${options.map(o=>button(`detail:${result.list.indexOf(o)}`,
+      `${h(o.first.line)} · ${hhmm(o.leave)}`, o.first.mode, o===p?'selected':'')).join('')}</div>
+    <p class="line"><b>${hhmm(p.leave)} → ${hhmm(p.arrival)}</b><small>${p.arrival-p.leave} min</small></p>
+    ${tracks.length ? `<div id="map"></div>
+      ${tracks.map((l,i) => l.names ? `<details><summary>${h(l.line)} · ${l.names.length} ${t('fermate','stops')}</summary>
+        <div class="stop-list">${l.names.map((n,j)=>button(`point:${i}:${j}`,h(n),'pin','text')).join('')}</div></details>`:'').join('')}` :
+      `<div class="schematic">
+        ${p.before ? `<div>${icon('walk')}${h(trip.a.name)} · ${p.before} min</div>`:''}
+        ${p.legs.map(l=>`<div>${icon(l.mode)}${hhmm(l.dep)} · ${h(l.origin)}</div>`).join('')}
+        <div>${icon('pin')}${hhmm(p.legs.at(-1).arr)} · ${h(p.legs.at(-1).destination)}</div>
+      </div>
+      ${trip.demo?'':`<p class="note">${t('FSE non fornisce coordinate in questa ricerca. Verifica la fermata su','No stop coordinates in this FSE search. Check the stop on')}
+        <a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(p.first.origin + ', Puglia, Italia')}" target="_blank" rel="noreferrer">OpenStreetMap</a>.</p>`}`}
     ${p.before ? `<p>${p.before} min ${t('a piedi alla fermata','walk to stop')}</p>` : ''}
     ${details(p)}
     ${p.after ? `<p>${p.after} min ${t('a piedi alla destinazione','walk to destination')}</p>` : ''}
     ${tracks.length ? `<p class="note">${t('Linea schematica tra fermate. I tempi a piedi sono stime in linea d’aria con margine. Controlla gli attraversamenti.', 'Schematic stop connections. Walking times use buffered straight-line estimates. Check crossings.')}</p>` : ''}
+    ${p !== result.primary ? button('prefer:'+result.list.indexOf(p),t('Usa questa corsa','Use this ride'),'check','primary wide'):''}
     ${button('share:'+result.list.indexOf(p),t('Condividi','Share'),'share','outline wide')}`)
   if (!tracks.length) return
+  for (const el of dialog.querySelectorAll('.stop-list button')) el.onclick=()=>{
+    const [,i,j] = el.dataset.action.split(':')
+    const point = tracks[i].path[j]
+    $('#map').scrollIntoView({block:'nearest'})
+    map.setView(point,16)
+    L.popup().setLatLng(point).setContent(h(tracks[i].names[j])).openOn(map)
+  }
   map = L.map('map', { scrollWheelZoom:false })
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -155,7 +183,11 @@ function showDetails(p) {
   for (const [i,l] of tracks.entries()) {
     const color = i ? '#a24323' : '#176e60'
     L.polyline(l.path,{color,weight:4}).addTo(map)
-    for (const point of [l.path[0], l.path.at(-1)]) L.circleMarker(point,{radius:6,color,fillColor:'white',fillOpacity:1}).addTo(map)
+    l.path.forEach((point,j) => {
+      const end = j === 0 || j === l.path.length-1
+      const dot = L.circleMarker(point,{radius:end?7:3,weight:2,color,fillColor:'white',fillOpacity:1}).addTo(map)
+      if (l.names?.[j]) dot.bindPopup(h(l.names[j]))
+    })
     if (l.vehicle?.lat) L.circleMarker([l.vehicle.lat,l.vehicle.lon],{radius:9,color:'#122533',fillOpacity:1,fillColor:'#bafb75'})
       .addTo(map).bindTooltip(h(l.line) + ' · MBTA', {permanent:true})
   }
@@ -237,14 +269,17 @@ document.addEventListener('click', async e => {
     case 'trip': case 'reports': case 'saved': case 'insights': page = name; window.scrollTo(0,0); break
     case 'period': state.period = id; break
     case 'print': return window.print()
-    case 'prefer': state.preferred = plan.first.key; window.scrollTo(0,0); break
+    case 'prefer': dialog.close(); state.preferred = plan.first.key; window.scrollTo(0,0); break
     case 'reset': state.preferred = null; break
     case 'routine': return setup(trip,result)
     case 'routine-change': return setup(trip,result,true)
     case 'routine-edit': dialog.close(); page='saved'; break
     case 'routine-remove': storage.set('routine',null); break
     case 'next-trip': return search(openTrip,nextQuery(routine()))
-    case 'habit': return search(openTrip,nextQuery(recommended(trip)))
+    case 'habit': {
+      const habit = recommended(trip)
+      return search(openTrip,habit ? nextQuery(habit) : {})
+    }
     case 'calendar': return exportCalendar()
     case 'install': return install()
     case 'close': dialog.close(); return
