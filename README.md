@@ -30,6 +30,43 @@ Rebuild after edits. Reload once the new offline worker takes control.
 3. Try **I'm stranded** to skip a vehicle privately, without submitting a report.
 4. For real schedules, choose **Plan a trip** → **MBTA** → **Try Nubian → Harvard**,
    or select two Italian stops. Dates and times use the operator's time zone.
+5. Open **Network** to compare morning and afternoon outcomes and print the
+   report. All sample data is fictional and local. Real networks never use it.
+
+## Before the bus arrives
+
+The 28-day history groups buses by network, stop, route/service number,
+half-hour and weekday vs weekend. A trip contributes one outcome only if at
+least two browser IDs agree and outnumber the other **Full**, **No show** and
+**I boarded** responses combined. Late and passed reports are not boarding
+outcomes. At least five observed departures on three different days are required.
+Only earlier, completed service days are included. No report is not a successful ride.
+
+The app warns about high crowding when at least three and at least half the
+observed departures were full. Three no-shows representing at least a third
+flag recurring missed service. A lower-disruption option must have fewer than
+one third negative outcomes, no current warning and an on-time arrival. The
+rider chooses whether to switch. These are heuristics on voluntary reports,
+not calibrated probabilities, passenger counts or verified cancellations.
+Dashboard interventions are proposals for review, not timetable changes.
+
+## Commuter mode and installation
+
+Use the bell after finding a real trip. Optional learning remembers up to
+eight route/time combinations and fourteen service dates each on the device.
+Suggestions require two separate dates in the last four weeks, a matching
+weekday and a nearby departure window. Turn learning off to erase that history.
+
+Set one repeating reminder with selected weekdays and 5–30 minutes' notice.
+Browser notifications require user permission and a running app. Browsers may
+suspend background tabs. **Saved → Calendar** exports four weeks of fixed alarms
+without stop names; import the file into a calendar for closed-app reminders.
+Imported events do not update automatically and must be removed separately.
+
+Installation requires localhost or HTTPS and browser support. Open **Info →
+Install app**, or use **Share → Add to Home Screen** in iOS Safari. The MBTA
+map lets riders compare options and inspect stops. FSE shows a schematic and
+an optional external stop search instead of guessing map coordinates.
 
 ## Coverage and limits
 
@@ -55,13 +92,17 @@ Rebuild after edits. Reload once the new offline worker takes control.
 
 The demo never publishes reports. In real searches the server accepts reports
 from 15 minutes before to 45 minutes after the scheduled departure. A report
-expires after 15 minutes; expired rows are pruned on the next request. One
+leaves the live view after 15 minutes or when voting closes, whichever is
+earlier. Per-departure pseudonyms are pruned on the next reports or insights
+request after voting closes. Counts without device IDs are pruned after the
+28-day window on the same request paths. One
 random browser ID gets one replaceable vote per departure/boarding stop. A
 single external report warns; two agreeing devices, or your own report, exclude
 full, passed or missing rides. This is not identity verification or an official
 cancellation. Report tickets are reissued by searching again after a server restart.
 
-The last schedule and bookmarks stay on the device and can be cleared in Info.
+The last schedule, routine, learned dates and bookmarks stay on the device
+and can be cleared in Info.
 After the first successful online load, the app shell and last timetable can
 reopen offline. New searches, maps, reports and predictions require a network.
 Italian queries go through the server to Trenitalia. The browser requests tiles
