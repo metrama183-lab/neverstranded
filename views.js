@@ -1,16 +1,18 @@
 import { $, html as h, icon, button, circle, t, lang } from './ui.js'
 import { hhmm, rides } from './planner.js'
+import { outlook } from './insights.js'
+import { recommended } from './routine-ui.js'
 
 export const labels = () => ({
   full: t('Pieno', 'Full'), missing: t('Non arrivato', 'No show'),
-  late: t('In ritardo', 'Delayed'), passed: t('Già passato', 'Passed')
+  late: t('In ritardo', 'Delayed'), passed: t('Già passato', 'Passed'), boarded: t('Sono salito','I boarded')
 })
 export const networkName = trip => trip.demo ? 'Demo' : trip.network === 'it' ? 'FS Sud Est' : 'MBTA'
 export const route = trip => `${h(trip.a.name)} ${icon('arrow', 24)} ${h(trip.b.name)}`
 export const tag = leg => `<span class="tag">${icon(leg.mode, 16)} ${h(leg.line)}</span>`
 export const punctual = (p, deadline) => `<span class="status ${p.late ? 'bad' : ''}">${icon(p.late ? 'warn' : 'check', 15)}
   ${p.late ? `+${p.late} min` : `${deadline - p.arrival} min ${t('di margine', 'to spare')}`}</span>`
-export const reportButtons = id => `<div class="kinds">${Object.entries(labels()).map(([k, label]) =>
+export const reportButtons = (id, boarding=true) => `<div class="kinds">${Object.entries(labels()).filter(([k])=>boarding || k!=='boarded').map(([k, label]) =>
   button(`report:${id}:${k}`, label, k, k)).join('')}</div>`
 export const details = p => p.legs.map(leg => `<div class="leg">
   ${leg.mode === 'walk' ? icon('walk') : tag(leg)}
@@ -20,7 +22,7 @@ export const details = p => p.legs.map(leg => `<div class="leg">
   ${leg.vehicle?.occupancy ? `<small>MBTA · ${h(leg.vehicle.occupancy.replaceAll('_', ' '))}</small>` : ''}
   </div></div>`).join('')
 
-function ticket(p, trip, state, id) {
+function ticket(p, trip, state, id, resultForTicket) {
   const wait = p.leave - state.now
   const now = localLabel(trip, state)
   return `<article class="card ticket">
@@ -37,10 +39,11 @@ function ticket(p, trip, state, id) {
           ${p.first.dep !== p.leave ? `${t('Sali alle', 'Board at')} <b>${hhmm(p.first.dep)}</b> · ` : ''}
           ${rides(p).length === 1 ? t('Senza cambi', 'Direct') : `${rides(p).length - 1} ${t('cambi', 'transfer(s)')}`}
           ${p.after ? ` · ${p.after} min ${t('a piedi', 'walk')}` : ''}
-          ${button(`detail:${id}`, t('Dettagli', 'Details') + icon('next', 14), '', 'text')}</small></div>
+          ${button(`detail:${id}`, p.first.path ? t('Mappa e fermate','Map & stops') : t('Percorso','Route'), 'map', 'text')}</small></div>
         <div><b>${hhmm(p.arrival)}</b><i></i><strong>${h(trip.b.name)} ${punctual(p, trip.deadline)}</strong></div>
       </div>
       ${p.warning ? `<p class="warning">${icon('warn')} ${t('Possibile disservizio: verifica le segnalazioni.', 'Possible disruption: check reports.')}</p>` : ''}
+      ${outlook(trip,state,resultForTicket)}
       <div class="actions">${button(`rescue:${id}`, t('Sono rimasto a piedi', 'I’m stranded'), 'rescue', 'primary')}
       ${circle(`share:${id}`, 'share', t('Condividi il viaggio', 'Share trip'))}</div>
     </div>
@@ -70,9 +73,10 @@ const dayLabel = trip => trip.demo ? t('Esempio', 'Sample') : new Date(trip.day 
 export function header(page) {
   document.documentElement.lang = lang
   $('header').innerHTML = `<div class="wrap"><button class="brand" data-action="trip"><img src="/logo.svg" width="36" alt="">NeverStranded</button>
-    <nav>${Object.entries({trip:t('Viaggio', 'Journey'), reports:t('Segnalazioni','Reports'), saved:t('Salvati', 'Saved'), ai:t('Assistente','Assistant')})
+    <nav>${Object.entries({trip:t('Viaggio', 'Journey'), reports:t('Segnalazioni','Reports'), insights:t('Rete','Network'), saved:t('Salvati', 'Saved'), ai:t('Assistente','Assistant')})
       .map(([k,v]) => button(k, v, k, page === k ? 'active' : '')).join('')}</nav>
-    <div class="tools">${button('lang', lang.toUpperCase(), 'lang', 'language', t('Switch to English', 'Passa all’italiano'))}
+    <div class="tools">${circle('routine','bell',t('Modalità pendolare','Commuter mode'))}
+    ${button('lang', lang.toUpperCase(), 'lang', 'language', t('Switch to English', 'Passa all’italiano'))}
     ${circle('info', 'info', t('Informazioni e privacy', 'About and privacy'))}</div></div>`
 }
 
@@ -84,6 +88,7 @@ export function journey(trip, state, result, saved) {
     state.now - o.first.dep <= 15 && o.first.scheduled <= state.now).sort((a,b) => b.first.dep-a.first.dep)[0]
   const remaining = result.last?.leave - state.now
   const savedLabel = saved ? t('Rimuovi dai salvati','Unsave') : t('Salva viaggio', 'Save trip')
+  const habit = recommended(trip)
   return `<div class="intro">
     <div><div class="meta">
       ${example ? `<span class="demo">Demo · ${hhmm(state.now)}</span>` : `<b>${networkName(trip)}</b>`}
@@ -93,12 +98,14 @@ export function journey(trip, state, result, saved) {
     <div class="change">${example ? circle('reverse-demo', 'swap', t('Inverti direzione', 'Reverse direction')) : circle('refresh', 'refresh', t('Aggiorna orari', 'Refresh schedule'))}
     ${button('search', example ? t('Cerca un viaggio', 'Plan a trip') : t('Modifica viaggio', 'Edit trip'), example ? 'plus' : 'edit', 'outline')}</div></div>
     ${!example && (!navigator.onLine || state.cached || state.error) ? `<p class="warning">${icon('offline')} ${t('Orari salvati', 'Saved schedule')} · ${new Date(trip.fetched).toLocaleString(lang)}. ${t('Alcuni aggiornamenti non disponibili.', 'Some updates unavailable.')}</p>` : ''}
-    ${state.blocked.length || Object.values(state.reports).some(v => v.mine) ? `<div class="notice">${icon('rescue')}<b>${t('Percorso ricalcolato', 'Journey recalculated')}</b>
+    ${habit ? `<div class="notice">${icon('clock')}${t('Tratta abituale','Usual trip')} · ${route(habit)} ${button('habit',t('Pianifica oggi','Plan today'),'trip','text')}</div>`:''}
+    ${state.preferred ? `<div class="notice">${icon('check')}${t('Preferenza applicata','Preference applied')} ${button('reset',t('Ripristina','Reset'),'undo','text')}</div>`:''}
+    ${state.blocked.length || Object.values(state.reports).some(v => v.mine) ? `<div class="notice">${icon('rescue')}<b>${t('Segnalazioni e scelte attive', 'Active reports and choices')}</b>
       ${button('undo', t('Annulla', 'Undo'), 'undo', 'text')}</div>` : ''}
     ${remaining <= 5 && localLabel(trip,state) ? `<div role="alert" class="warning">${icon('clock')} ${t('Ultimo piano B in orario: parti entro le', 'Last on-time backup: leave by')} ${hhmm(result.last.leave)}</div>` : ''}
     ${recent && localLabel(trip,state) ? `<div class="notice">${tag(recent.first)} ${hhmm(recent.first.scheduled)}
       ${button('reports', t('Non è arrivato? Segnala', 'No show? Report it'), 'reports','text')}</div>` : ''}
-    ${p ? `<div class="grid">${ticket(p, trip, state, id)}
+    ${p ? `<div class="grid">${ticket(p, trip, state, id, result)}
       <aside>${backup(result, trip)}
         <article class="card quick">
           <div class="line"><h2>${icon('reports', 20)} ${t('Segnala', 'Report')} · ${h(p.first.line)}</h2>
