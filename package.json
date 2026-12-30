@@ -1,0 +1,18 @@
+{
+  "name": "neverstranded",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "python3 mbta.py",
+    "build": "node build.js",
+    "start": "npm run build && python3 server.py",
+    "test": "node --test && python3 -m unittest"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^6.0.1",
+    "@fontsource-variable/manrope": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "leaflet": "^1.9.4",
+    "lucide": "^1.97.0"
+  }
+}
