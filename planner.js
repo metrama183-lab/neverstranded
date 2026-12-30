@@ -24,7 +24,8 @@ function evaluate(plan, state) {
     const dep = first?.dep ? minutes(first.dep.slice(11, 16)) : l.dep
     const arr = last?.arr ? minutes(last.arr.slice(11, 16)) : l.arr + dep - l.dep
     if (first?.dep || last?.arr) predicted = true
-    if (report.counts || ['FULL', 'NOT_ACCEPTING_PASSENGERS'].includes(observation?.vehicle?.occupancy)) warning = true
+    if (Object.keys(report.counts || {}).some(k => k !== 'boarded') ||
+        ['FULL', 'NOT_ACCEPTING_PASSENGERS'].includes(observation?.vehicle?.occupancy)) warning = true
     if (cancelled(first) || cancelled(last) || arr < dep || state.blocked.includes(l.key) ||
         problems.includes(report.mine) || problems.some(k => report.counts?.[k] >= 2)) unavailable = true
     return { ...l, scheduled: l.dep, dep, arr, report, vehicle: observation?.vehicle }
