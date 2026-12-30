@@ -213,5 +213,6 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == '__main__':
     port = int(os.getenv('PORT', '4173'))
-    print(f'NeverStranded • http://localhost:{port}', flush=True)
-    ThreadingHTTPServer((os.getenv('HOST', '127.0.0.1'), port), Handler).serve_forever()
+    with ThreadingHTTPServer((os.getenv('HOST', '127.0.0.1'), port), Handler) as server:
+        print(f'NeverStranded • http://localhost:{server.server_port}', flush=True)
+        server.serve_forever()

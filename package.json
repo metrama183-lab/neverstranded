@@ -5,7 +5,7 @@
   "scripts": {
     "setup": "python3 mbta.py",
     "build": "node build.js",
-    "start": "npm run build && python3 server.py",
+    "start": "npm run build && node --env-file-if-exists=.env start.js",
     "test": "node --test && python3 -m unittest"
   },
   "dependencies": {
