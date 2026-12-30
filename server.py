@@ -18,7 +18,7 @@ import providers
 ROOT = mbta.DATA.parent / 'dist'
 SECRET = secrets.token_bytes()
 TTL = 15 * 60
-KINDS = ('full', 'missing', 'late', 'passed')
+KINDS = ('full', 'missing', 'late', 'passed', 'boarded')
 
 
 def sign(text):
@@ -34,7 +34,11 @@ def tickets(network, day, plans):
             key = f"{network}:{day}:{leg['trip']}:{leg['stop']}:{leg['dep']}"
             handle = f"{network}.{int(departure.timestamp())}.{hashlib.sha256(key.encode()).hexdigest()[:24]}"
             leg['key'] = handle
-            leg['ticket'] = sign(handle)
+            # Only the boarding point, not the journey's destination, is needed
+            # to compare a run with similar services on earlier days.
+            profile = json.dumps([leg.get('line', leg['trip']), leg.get('origin', leg['stop']),
+                                  str(leg['stop']), leg['mode']], ensure_ascii=True)
+            leg['ticket'] = sign(handle + profile) + profile
     return plans
 
 
@@ -43,7 +47,59 @@ def database():
     db = sqlite3.connect(mbta.DATA / 'reports.sqlite')
     db.execute('''CREATE TABLE IF NOT EXISTS reports(
         run TEXT, device TEXT, kind TEXT, stamp INTEGER, PRIMARY KEY(run,device))''')
+    db.execute('''CREATE TABLE IF NOT EXISTS samples(
+        run TEXT PRIMARY KEY, network TEXT, day TEXT, weekend INTEGER, slot INTEGER,
+        line TEXT, origin TEXT, stop TEXT, full INTEGER, missing INTEGER, boarded INTEGER)''')
     return db
+
+
+def prune(db, now):
+    # Votes are visible for 15 minutes. Keep the per-run deduplication key only
+    # until voting closes. The longer-lived samples contain no device IDs.
+    db.execute('DELETE FROM reports WHERE CAST(substr(run,4,10) AS INTEGER) < ?', (now - 2700,))
+    for network, zone in providers.ZONES.items():
+        cutoff = datetime.fromtimestamp(now, zone).date() - timedelta(days=28)
+        db.execute('DELETE FROM samples WHERE network=? AND day<?', (network, str(cutoff)))
+
+
+def update_sample(db, run, profile):
+    line, origin, stop, mode = json.loads(profile)
+    if mode != 'bus':
+        return
+    network, stamp, _ = run.split('.')
+    dt = datetime.fromtimestamp(int(stamp), providers.ZONES[network])
+    counts = dict(db.execute('SELECT kind,count(*) FROM reports WHERE run=? GROUP BY kind', (run,)))
+    if not counts:
+        db.execute('DELETE FROM samples WHERE run=?', (run,))
+        return
+    db.execute('INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+               (run, network, str(dt.date()), dt.weekday() >= 5, dt.hour * 60 + dt.minute // 30 * 30,
+                line, origin, stop, counts.get('full', 0), counts.get('missing', 0), counts.get('boarded', 0)))
+
+
+def insights(network, now):
+    """Each departure has at most one outcome. Silence is not a successful boarding."""
+    today = datetime.fromtimestamp(now, providers.ZONES[network]).date()
+    with database() as db:
+        prune(db, now)
+        rows = db.execute('''
+            WITH outcomes AS (
+                SELECT *, CASE
+                    WHEN full>=2 AND full>missing+boarded THEN 'full'
+                    WHEN missing>=2 AND missing>full+boarded THEN 'missing'
+                    WHEN boarded>=2 AND boarded>full+missing THEN 'boarded'
+                END AS outcome
+                FROM samples WHERE network=? AND day<? AND CAST(substr(run,4,10) AS INTEGER)<?
+            )
+            SELECT line,origin,stop,weekend,slot,count(*),sum(outcome='full'),
+                   sum(outcome='missing'),sum(outcome='boarded'),count(DISTINCT day)
+            FROM outcomes WHERE outcome IS NOT NULL
+            GROUP BY line,origin,stop,weekend,slot
+            HAVING count(*)>=5 AND count(DISTINCT day)>=3
+            ORDER BY sum(outcome!='boarded') DESC,slot,line
+        ''', (network, str(today), now - 2700))
+        fields = ('line','origin','stop','weekend','slot','total','full','missing','boarded','days')
+        return [dict(zip(fields, row)) for row in rows]
 
 
 def reports(body, now):
@@ -54,11 +110,13 @@ def reports(body, now):
     if any(not re.fullmatch(r'(it|us)\.\d{10}\.[a-f0-9]{24}', k) for k in keys):
         raise ValueError()
     with database() as db:
-        db.execute('DELETE FROM reports WHERE stamp<=?', (now - TTL,))
+        prune(db, now)
         if 'kind' in body:
             run = body['run']
             kind = body['kind']
-            if run not in keys or kind not in (*KINDS, 'undo') or not hmac.compare_digest(sign(run), body['ticket']):
+            ticket = body['ticket']
+            profile = ticket[32:]
+            if run not in keys or kind not in (*KINDS, 'undo') or not profile or not hmac.compare_digest(sign(run + profile), ticket[:32]):
                 raise ValueError()
             if not -15 * 60 <= now - int(run.split('.')[1]) <= 45 * 60:
                 raise ValueError('Outside report window')
@@ -67,9 +125,11 @@ def reports(body, now):
                 db.execute('DELETE FROM reports WHERE run=? AND device=?', (run, voter))
             else:
                 db.execute('INSERT OR REPLACE INTO reports VALUES(?,?,?,?)', (run, voter, kind, now))
+            update_sample(db, run, profile)
         out = {}
         for run in set(keys):
-            for voter, kind, stamp in db.execute('SELECT device,kind,stamp FROM reports WHERE run=?', (run,)):
+            for voter, kind, stamp in db.execute('SELECT device,kind,stamp FROM reports WHERE run=? AND stamp>?',
+                                                (run, now - TTL)):
                 group = out.setdefault(run, {'counts': {}, 'expires': now + TTL})
                 group['counts'][kind] = group['counts'].get(kind, 0) + 1
                 group['expires'] = min(group['expires'], stamp + TTL)
@@ -90,6 +150,8 @@ def api(path, body):
     network = body['network']
     if network not in providers.ZONES:
         raise ValueError()
+    if path == '/api/insights':
+        return insights(network, int(time.time()))
     if path == '/api/stops':
         q = body['q'].strip()
         if not 2 <= len(q) <= 80:
